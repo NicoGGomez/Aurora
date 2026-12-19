@@ -208,13 +208,18 @@ def procesar_audio(audio_wav, bridge):
     bridge.mostrarComando(texto)
 
     intencion = motor_ia.interpretar(texto)
+
+    print("🧠 INTENCIÓN:", intencion)
+
     if not intencion:
-        Helper.hablar("No pude interpretar bien lo que me pediste. ¿Podés repetirlo?")
+        Helper.hablar("No pude interpretar bien lo que me pediste.")
         bridge.cambiarEstado("esperando")
         return
 
     accion = intencion["accion"]
     respuesta = intencion.get("respuesta", "")
+
+    print("💬 RESPUESTA:", repr(respuesta))
 
     try:
         if intencion["tipo"] == "accion":
@@ -228,6 +233,9 @@ def procesar_audio(audio_wav, bridge):
         print(f"❌ Error ejecutando la intención '{accion}': {error}")
         Helper.hablar("Tuve un problema al intentar realizar esa acción.")
 
+    if respuesta and accion != "desconectar":
+        Helper._cola_voz.join()
+
     bridge.cambiarEstado("esperando")
     bridge.mostrarComando("Esperando mensaje...")
 
@@ -235,12 +243,21 @@ def procesar_audio(audio_wav, bridge):
 def listener(bridge):
     with microfono as source:
         while ejecutando.is_set():
+
+            if Helper.esta_hablando():
+                bridge.cambiarEstado("hablando")
+                threading.Event().wait(0.1)
+                continue
+
             bridge.cambiarEstado("escuchando")
             texto = Escuchar.escuchar(r, source)
 
             if not ejecutando.is_set():
                 break
             if not texto:
+                continue
+
+            if Helper.esta_hablando():
                 continue
 
             texto = Helper.normalizar_texto(texto)
@@ -250,7 +267,7 @@ def listener(bridge):
             if re.search(r"\baurora\b", texto):
                 print("🟢 Aurora activada")
                 bridge.ventanaDespertada.emit()
-                bridge.cambiarEstado("hablando")
+                # bridge.cambiarEstado("hablando")
                 Helper.hablar(Helper.respuesta_aleatoria(RESPUESTAS_ACTIVACION))
                 # Helper.sonido_activacion()
                 bridge.cambiarEstado("escuchando")
@@ -262,6 +279,7 @@ def listener(bridge):
                     break
                 if audio_wav:
                     eventos.put(audio_wav)
+
 
 
 def processor(bridge):
@@ -278,6 +296,7 @@ def processor(bridge):
 
 if __name__ == "__main__":
     app = QApplication(sys.argv)
+
     engine = QQmlApplicationEngine()
     bridge = AuroraBridge()
 
@@ -287,11 +306,13 @@ if __name__ == "__main__":
     if not engine.rootObjects():
         sys.exit(-1)
 
-    bridge.cambiarEstado("escuchando")
-    Helper.hablar(Helper.respuesta_aleatoria(SALUDOS))
+    bridge.cambiarEstado("hablando")
 
-    t1 = threading.Thread(target=listener, args=(bridge,), daemon=True)
-    t2 = threading.Thread(target=processor, args=(bridge,), daemon=True)
+    bridge.cambiarEstado("escuchando")
+
+    t1 = threading.Thread(target=listener, args=(bridge,))
+    t2 = threading.Thread(target=processor, args=(bridge,))
+
     t1.start()
     t2.start()
 

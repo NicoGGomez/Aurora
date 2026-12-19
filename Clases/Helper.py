@@ -6,35 +6,101 @@ import winsound
 import unicodedata
 import subprocess
 import webbrowser
+import threading
+import queue
+import pythoncom
 
 from Clases.Busqueda import Busqueda
 from Datos.Aplicaciones import APLICACIONES
 
 class Helper:
 
-    @staticmethod
-    def hablar(texto):
+    _cola_voz = queue.Queue()
+    _hilo_voz = None
+    _lock_voz = threading.Lock()
+    _estado_lock = threading.Lock()
+    _pendientes_voz = 0
+    _hablando = threading.Event()
 
-        if not texto:
-            return
+    @classmethod
+    def iniciar_motor_voz(cls):
+        with cls._lock_voz:
+            if cls._hilo_voz and cls._hilo_voz.is_alive():
+                return
 
-        print(f"Aurora: {texto}")
+            cls._hilo_voz = threading.Thread(
+                target=cls._procesar_voz,
+                name="Aurora-TTS",
+                daemon=True
+            )
+            cls._hilo_voz.start()
+
+    @classmethod
+    def _procesar_voz(cls):
+        # SAPI5 necesita que el hilo que usa COM inicialice su propio contexto.
+        pythoncom.CoInitialize()
+        print("🟢 Hilo de voz iniciado")
 
         try:
+            while True:
+                texto = cls._cola_voz.get()
+                try:
+                    if texto is None:
+                        break
 
-            voz = pyttsx3.init()
+                    print("🔊 Aurora hablando:", texto)
 
-            voz.setProperty("rate", 175)
-            voz.setProperty("volume", 1.0)
+                    # Se crea un motor nuevo por mensaje. Esto evita reutilizar
+                    # una instancia de pyttsx3 que puede quedar bloqueada o muda
+                    # después de una primera reproducción en Windows.
+                    voz = None
+                    try:
+                        voz = pyttsx3.init()
+                        voz.setProperty("rate", 175)
+                        voz.setProperty("volume", 1.0)
+                        voz.say(texto)
+                        voz.runAndWait()
+                        print("✅ Aurora terminó de hablar")
+                    except Exception as error:
+                        print("❌ Error reproduciendo voz:", repr(error))
+                    finally:
+                        if voz is not None:
+                            try:
+                                voz.stop()
+                            except Exception:
+                                pass
+                            del voz
 
-            voz.say(texto)
-            voz.runAndWait()
+                finally:
+                    cls._cola_voz.task_done()
+                    with cls._estado_lock:
+                        cls._pendientes_voz = max(0, cls._pendientes_voz - 1)
+                        if cls._pendientes_voz == 0:
+                            cls._hablando.clear()
+        finally:
+            pythoncom.CoUninitialize()
 
-            voz.stop()
+    @classmethod
+    def hablar(cls, texto):
+        if not texto or not str(texto).strip():
+            return
 
-        except Exception as e:
+        texto = str(texto).strip()
+        print("📥 Texto recibido:", texto)
 
-            print("❌ Error en voz:", e)
+        # Marcamos ocupado antes de encolar para que el listener no se active
+        # en el pequeño intervalo previo a que el hilo TTS tome el mensaje.
+        with cls._estado_lock:
+            cls._pendientes_voz += 1
+            cls._hablando.set()
+
+        cls.iniciar_motor_voz()
+        cls._cola_voz.put(texto)
+        print("📤 Texto agregado a la cola")
+
+    @classmethod
+    def esta_hablando(cls):
+        return cls._hablando.is_set()
 
     @staticmethod
     def limpiar_busqueda(texto):
@@ -124,6 +190,7 @@ class Helper:
             winsound.SND_FILENAME
         )
 
+    @staticmethod
     def normalizar_texto(texto):
 
         texto = texto.lower().strip()

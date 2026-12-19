@@ -120,3 +120,4 @@ Reglas:
         except Exception as error:
             print(f"❌ Error interpretando el mensaje con Llama: {error}")
             return None
+
