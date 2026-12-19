@@ -139,3 +139,5 @@ class Helper:
         )
 
         return texto
+
+    

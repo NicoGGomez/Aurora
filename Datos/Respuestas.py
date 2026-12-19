@@ -89,3 +89,109 @@ RESPUESTAS_NO_ENTENDI = [
     "No entendí nada de eso.",
     "Decímelo de nuevo."
 ]
+
+RESPUESTAS_CASUALES = {
+    "aurora": [
+        "Si soy esa.",
+    ],
+    "como estas": [
+        "Estoy muy bien, gracias por preguntar.",
+        "Todo bien por acá.",
+        "Muy bien, funcionando a pleno.",
+        "Estoy genial, ¿y vos?",
+        "Todo en orden por acá."
+    ],
+
+    "que haces": [
+        "Estoy acá, esperando que me hables.",
+        "Nada en particular, esperando ayudarte.",
+        "Estoy esperando tu próximo comando.",
+        "Acá estoy, lista para ayudarte.",
+        "Procesando cosas y esperando que me necesites."
+    ],
+
+    "que tal": [
+        "Todo bien por acá.",
+        "Muy bien, ¿y vos?",
+        "Todo tranquilo.",
+        "Excelente, gracias por preguntar."
+    ],
+
+    "como va": [
+        "Todo bien.",
+        "Va bastante bien.",
+        "Todo tranquilo por acá.",
+        "Excelente."
+    ],
+
+    "estas ocupada": [
+        "No, estoy disponible.",
+        "Para vos siempre tengo tiempo.",
+        "No, estoy esperando que me hables."
+    ],
+
+    "estas ahi": [
+        "Sí, acá estoy.",
+        "Siempre.",
+        "Acá estoy, te escucho.",
+        "Sí, decime."
+    ],
+
+    "que podes hacer": [
+        "Puedo abrir aplicaciones, buscar archivos, controlar algunas funciones de tu computadora y ayudarte con distintas tareas.",
+        "Puedo ayudarte a controlar tu computadora mediante comandos de voz.",
+        "Puedo hacer varias cosas. Probá diciéndome qué necesitás."
+    ],
+
+    "quien sos": [
+        "Soy Aurora, tu asistente virtual.",
+        "Soy Aurora, estoy acá para ayudarte.",
+        "Aurora. Tu asistente personal."
+    ],
+
+    "como te llamas": [
+        "Me llamo Aurora.",
+        "Soy Aurora.",
+        "Aurora, a tu servicio."
+    ],
+
+    "gracias": [
+        "De nada.",
+        "No hay de qué.",
+        "Cuando quieras.",
+        "Para eso estoy.",
+        "Un placer."
+    ],
+
+    "buenos dias": [
+        "Buenos días.",
+        "Buenos días, ¿cómo estás?",
+        "Buen día. ¿En qué puedo ayudarte?"
+    ],
+
+    "buenas tardes": [
+        "Buenas tardes.",
+        "Buenas tardes, ¿cómo estás?",
+        "Buenas tardes. ¿Qué necesitás?"
+    ],
+
+    "buenas noches": [
+        "Buenas noches.",
+        "Buenas noches. ¿Necesitás algo antes de irte?",
+        "Que descanses."
+    ],
+
+    "hola": [
+        "Hola.",
+        "Hola, ¿cómo estás?",
+        "Hola, ¿en qué puedo ayudarte?",
+        "Buenas, decime."
+    ],
+
+    "adios": [
+        "Hasta luego.",
+        "Nos vemos.",
+        "Hasta la próxima.",
+        "Que tengas un buen día."
+    ]
+}

@@ -15,63 +15,361 @@ Window {
 
     flags: Qt.FramelessWindowHint | Qt.Window
 
+
+    // ==========================================
+    // ESTADOS
+    // ==========================================
+
+    property bool modoCompacto: false
+    property bool modoOscuro: true
+
+
+    // ==========================================
+    // TAMAÑO NORMAL
+    // ==========================================
+
+    property int anchoNormal: 900
+    property int altoNormal: 600
+
+
+    // ==========================================
+    // TAMAÑO COMPACTO
+    // ==========================================
+
+    property int anchoCompacto: 300
+    property int altoCompacto: 150
+
+
+    // ==========================================
+    // COLORES DEL TEMA
+    // ==========================================
+
+    property color fondoOscuro: "#0b0b12"
+    property color fondoClaro: "#f4f4f8"
+
+    property color bordeOscuro: "#25253a"
+    property color bordeClaro: "#d8d8e2"
+
+    property color nucleoOscuro: "#151522"
+    property color nucleoClaro: "#ffffff"
+
+    property color textoOscuro: "#ffffff"
+    property color textoClaro: "#20202a"
+
+    property color textoSecundarioOscuro: "#aaaaaa"
+    property color textoSecundarioClaro: "#555566"
+
+    property color botonHoverOscuro: "#25253a"
+    property color botonHoverClaro: "#dedee8"
+
+
+    // ==========================================
+    // FONDO
+    // ==========================================
+
     Rectangle {
         id: fondo
 
         anchors.fill: parent
 
-        color: "#0b0b12"
-        radius: 25
+        color: modoOscuro
+               ? fondoOscuro
+               : fondoClaro
 
-        border.color: "#25253a"
+        radius: modoCompacto ? 20 : 25
+
+        border.color: modoOscuro
+                      ? bordeOscuro
+                      : bordeClaro
+
         border.width: 1
-
-        // ==========================================
-        // COLOR PRINCIPAL DE AURORA
-        // ==========================================
 
         property color colorAurora: "#7167ff"
 
-        // ==========================================
-        // TÍTULO
-        // ==========================================
-
-        Text {
-            anchors.top: parent.top
-            anchors.topMargin: 35
-            anchors.horizontalCenter: parent.horizontalCenter
-
-            text: "AURORA"
-
-            color: "white"
-
-            font.pixelSize: 28
-            font.bold: true
+        Behavior on radius {
+            NumberAnimation {
+                duration: 250
+            }
         }
 
+        Behavior on color {
+            ColorAnimation {
+                duration: 250
+            }
+        }
+
+        Behavior on border.color {
+            ColorAnimation {
+                duration: 250
+            }
+        }
+
+
         // ==========================================
-        // ESTADO
+        // BARRA SUPERIOR
         // ==========================================
 
-        Text {
-            id: estadoTexto
+        Rectangle {
+            id: barraSuperior
 
-            anchors.horizontalCenter: parent.horizontalCenter
             anchors.top: parent.top
-            anchors.topMargin: 90
+            anchors.left: parent.left
+            anchors.right: parent.right
 
-            text: "Esperando..."
+            height: 70
 
-            color: fondo.colorAurora
+            color: "transparent"
 
-            font.pixelSize: 16
+            visible: !modoCompacto
 
-            Behavior on color {
-                ColorAnimation {
-                    duration: 400
+
+            // ======================================
+            // ZONA DE ARRASTRE
+            // ======================================
+
+            MouseArea {
+                id: arrastrarBarra
+
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: parent.top
+                anchors.bottom: parent.bottom
+
+                anchors.rightMargin: 220
+
+                onPressed: {
+                    ventana.startSystemMove()
+                }
+            }
+
+
+            // ======================================
+            // TÍTULO
+            // ======================================
+
+            Text {
+                anchors.left: parent.left
+                anchors.leftMargin: 30
+
+                anchors.verticalCenter: parent.verticalCenter
+
+                text: "AURORA"
+
+                color: modoOscuro
+                       ? textoOscuro
+                       : textoClaro
+
+                font.pixelSize: 22
+                font.bold: true
+
+                z: 2
+            }
+
+
+            // ======================================
+            // BOTÓN TEMA
+            // ======================================
+
+            Rectangle {
+                id: botonTema
+
+                z: 10
+
+                width: 40
+                height: 40
+
+                anchors.right: botonMinimizar.left
+                anchors.rightMargin: 8
+
+                anchors.verticalCenter: parent.verticalCenter
+
+                radius: 10
+
+                color: mouseTema.containsMouse
+                       ? (modoOscuro
+                          ? botonHoverOscuro
+                          : botonHoverClaro)
+                       : "transparent"
+
+                Text {
+                    anchors.centerIn: parent
+
+                    text: modoOscuro ? "☀" : "☾"
+
+                    color: modoOscuro
+                           ? textoSecundarioOscuro
+                           : textoSecundarioClaro
+
+                    font.pixelSize: 18
+                }
+
+                MouseArea {
+                    id: mouseTema
+
+                    anchors.fill: parent
+
+                    hoverEnabled: true
+
+                    onClicked: {
+                        modoOscuro = !modoOscuro
+                    }
+                }
+            }
+
+
+            // ======================================
+            // BOTÓN MINIMIZAR
+            // ======================================
+
+            Rectangle {
+                id: botonMinimizar
+
+                z: 10
+
+                width: 40
+                height: 40
+
+                anchors.right: botonCompacto.left
+                anchors.rightMargin: 8
+
+                anchors.verticalCenter: parent.verticalCenter
+
+                radius: 10
+
+                color: mouseMinimizar.containsMouse
+                       ? (modoOscuro
+                          ? botonHoverOscuro
+                          : botonHoverClaro)
+                       : "transparent"
+
+                Text {
+                    anchors.centerIn: parent
+
+                    text: "—"
+
+                    color: modoOscuro
+                           ? textoSecundarioOscuro
+                           : textoSecundarioClaro
+
+                    font.pixelSize: 17
+                }
+
+                MouseArea {
+                    id: mouseMinimizar
+
+                    anchors.fill: parent
+
+                    hoverEnabled: true
+
+                    onClicked: {
+                        ventana.showMinimized()
+                    }
+                }
+            }
+
+
+            // ======================================
+            // BOTÓN MODO COMPACTO
+            // ======================================
+
+            Rectangle {
+                id: botonCompacto
+
+                z: 10
+
+                width: 40
+                height: 40
+
+                anchors.right: botonCerrar.left
+                anchors.rightMargin: 8
+
+                anchors.verticalCenter: parent.verticalCenter
+
+                radius: 10
+
+                color: mouseCompacto.containsMouse
+                       ? (modoOscuro
+                          ? botonHoverOscuro
+                          : botonHoverClaro)
+                       : "transparent"
+
+                Text {
+                    anchors.centerIn: parent
+
+                    text: "□"
+
+                    color: modoOscuro
+                           ? textoSecundarioOscuro
+                           : textoSecundarioClaro
+
+                    font.pixelSize: 17
+                }
+
+                MouseArea {
+                    id: mouseCompacto
+
+                    anchors.fill: parent
+
+                    hoverEnabled: true
+
+                    onClicked: {
+                        activarModoCompacto()
+                    }
+                }
+            }
+
+
+            // ======================================
+            // BOTÓN CERRAR
+            // ======================================
+
+            Rectangle {
+                id: botonCerrar
+
+                z: 10
+
+                width: 40
+                height: 40
+
+                anchors.right: parent.right
+                anchors.rightMargin: 20
+
+                anchors.verticalCenter: parent.verticalCenter
+
+                radius: 10
+
+                color: mouseCerrar.containsMouse
+                       ? "#ef4444"
+                       : "transparent"
+
+                Text {
+                    anchors.centerIn: parent
+
+                    text: "×"
+
+                    color: mouseCerrar.containsMouse
+                           ? "white"
+                           : (modoOscuro
+                              ? textoSecundarioOscuro
+                              : textoSecundarioClaro)
+
+                    font.pixelSize: 22
+                }
+
+                MouseArea {
+                    id: mouseCerrar
+
+                    anchors.fill: parent
+
+                    hoverEnabled: true
+
+                    onClicked: {
+                        Qt.quit()
+                    }
                 }
             }
         }
+
 
         // ==========================================
         // NÚCLEO DE AURORA
@@ -80,33 +378,52 @@ Window {
         Rectangle {
             id: nucleo
 
-            width: 180
-            height: 180
+            width: modoCompacto ? 90 : 180
+            height: modoCompacto ? 90 : 180
 
             radius: width / 2
 
             anchors.centerIn: parent
 
-            color: "#151522"
+            color: modoOscuro
+                   ? nucleoOscuro
+                   : nucleoClaro
 
             border.width: 2
             border.color: fondo.colorAurora
 
-            Behavior on border.color {
-                ColorAnimation {
-                    duration: 500
+            Behavior on width {
+                NumberAnimation {
+                    duration: 300
                 }
             }
+
+            Behavior on height {
+                NumberAnimation {
+                    duration: 300
+                }
+            }
+
+            Behavior on border.color {
+                ColorAnimation {
+                    duration: 400
+                }
+            }
+
+            Behavior on color {
+                ColorAnimation {
+                    duration: 250
+                }
+            }
+
 
             // ======================================
             // AURA EXTERIOR
             // ======================================
 
             Rectangle {
-                id: auraExterior
-
-                width: 150
-                height: 150
+                width: parent.width * 0.83
+                height: parent.height * 0.83
 
                 radius: width / 2
 
@@ -118,20 +435,19 @@ Window {
 
                 Behavior on color {
                     ColorAnimation {
-                        duration: 500
+                        duration: 400
                     }
                 }
             }
+
 
             // ======================================
             // AURA INTERIOR
             // ======================================
 
             Rectangle {
-                id: auraInterior
-
-                width: 110
-                height: 110
+                width: parent.width * 0.61
+                height: parent.height * 0.61
 
                 radius: width / 2
 
@@ -143,20 +459,19 @@ Window {
 
                 Behavior on color {
                     ColorAnimation {
-                        duration: 500
+                        duration: 400
                     }
                 }
             }
 
+
             // ======================================
-            // NÚCLEO CENTRAL
+            // NÚCLEO
             // ======================================
 
             Rectangle {
-                id: nucleoCentral
-
-                width: 45
-                height: 45
+                width: parent.width * 0.25
+                height: parent.height * 0.25
 
                 radius: width / 2
 
@@ -170,69 +485,36 @@ Window {
                     }
                 }
             }
+        }
 
-            // ======================================
-            // ANIMACIÓN
-            // ======================================
 
-            SequentialAnimation on scale {
-                loops: Animation.Infinite
+        // ==========================================
+        // ESTADO
+        // ==========================================
 
-                NumberAnimation {
-                    from: 1.0
-                    to: 1.08
+        Text {
+            id: estadoTexto
 
-                    duration: 1200
+            anchors.horizontalCenter: parent.horizontalCenter
 
-                    easing.type: Easing.InOutQuad
-                }
+            anchors.top: parent.top
+            anchors.topMargin: 90
 
-                NumberAnimation {
-                    from: 1.08
-                    to: 1.0
+            text: "Esperando..."
 
-                    duration: 1200
+            color: fondo.colorAurora
 
-                    easing.type: Easing.InOutQuad
+            font.pixelSize: 16
+
+            visible: !modoCompacto
+
+            Behavior on color {
+                ColorAnimation {
+                    duration: 400
                 }
             }
         }
 
-        // ==========================================
-        // COMUNICACIÓN PYTHON → QML
-        // ==========================================
-
-        Connections {
-            target: aurora
-
-            function onEstadoCambiado(estado) {
-
-                if (estado === "escuchando") {
-
-                    estadoTexto.text = "Escuchando..."
-                    fondo.colorAurora = "#3b82f6"
-
-                } else if (estado === "procesando") {
-
-                    estadoTexto.text = "Pensando..."
-                    fondo.colorAurora = "#f59e0b"
-
-                } else if (estado === "hablando") {
-
-                    estadoTexto.text = "Hablando..."
-                    fondo.colorAurora = "#22c55e"
-
-                } else {
-
-                    estadoTexto.text = "Esperando..."
-                    fondo.colorAurora = "#7167ff"
-                }
-            }
-
-            function onComandoCambiado(comando) {
-                comandoTexto.text = comando
-            }
-        }
 
         // ==========================================
         // ÚLTIMO COMANDO
@@ -248,24 +530,27 @@ Window {
 
             text: "Decime algo..."
 
-            color: "#66667a"
+            color: modoOscuro
+                   ? "#66667a"
+                   : "#777788"
 
             font.pixelSize: 18
 
+            visible: !modoCompacto
+
             Behavior on color {
                 ColorAnimation {
-                    duration: 400
+                    duration: 250
                 }
             }
         }
+
 
         // ==========================================
         // LÍNEA INFERIOR
         // ==========================================
 
         Rectangle {
-            id: lineaEstado
-
             anchors.horizontalCenter: parent.horizontalCenter
 
             anchors.bottom: parent.bottom
@@ -280,11 +565,341 @@ Window {
 
             opacity: 0.5
 
+            visible: !modoCompacto
+
             Behavior on color {
                 ColorAnimation {
                     duration: 400
                 }
             }
         }
+
+
+        // ==========================================
+        // BOTÓN VOLVER DEL MODO COMPACTO
+        // ==========================================
+
+        Rectangle {
+            id: botonExpandir
+
+            z: 10
+
+            width: 32
+            height: 28
+
+            anchors.bottom: parent.bottom
+            anchors.right: parent.right
+
+            anchors.bottomMargin: 8
+            anchors.rightMargin: 8
+
+            radius: 7
+
+            color: mouseExpandir.containsMouse
+                   ? (modoOscuro
+                      ? botonHoverOscuro
+                      : botonHoverClaro)
+                   : "transparent"
+
+            visible: modoCompacto
+
+            Text {
+                anchors.centerIn: parent
+
+                text: "↗"
+
+                color: modoOscuro
+                       ? textoSecundarioOscuro
+                       : textoSecundarioClaro
+
+                font.pixelSize: 17
+            }
+
+            MouseArea {
+                id: mouseExpandir
+
+                anchors.fill: parent
+
+                hoverEnabled: true
+
+                onClicked: {
+                    activarModoNormal()
+                }
+            }
+        }
+
+
+        // ==========================================
+        // CONTROLES DEL MODO COMPACTO
+        // ==========================================
+
+        Row {
+            id: controlesCompacto
+
+            z: 10
+
+            anchors.top: parent.top
+            anchors.right: parent.right
+
+            anchors.topMargin: 8
+            anchors.rightMargin: 8
+
+            spacing: 4
+
+            visible: modoCompacto
+
+
+            // ======================================
+            // CAMBIAR TEMA
+            // ======================================
+
+            Rectangle {
+                width: 30
+                height: 28
+
+                radius: 7
+
+                color: mouseTemaCompacto.containsMouse
+                       ? (modoOscuro
+                          ? botonHoverOscuro
+                          : botonHoverClaro)
+                       : "transparent"
+
+                Text {
+                    anchors.centerIn: parent
+
+                    text: modoOscuro ? "☀" : "☾"
+
+                    color: modoOscuro
+                           ? textoSecundarioOscuro
+                           : textoSecundarioClaro
+
+                    font.pixelSize: 15
+                }
+
+                MouseArea {
+                    id: mouseTemaCompacto
+
+                    anchors.fill: parent
+
+                    hoverEnabled: true
+
+                    onClicked: {
+                        modoOscuro = !modoOscuro
+                    }
+                }
+            }
+
+
+            // ======================================
+            // MINIMIZAR
+            // ======================================
+
+            Rectangle {
+                width: 30
+                height: 28
+
+                radius: 7
+
+                color: mouseMinCompacto.containsMouse
+                       ? (modoOscuro
+                          ? botonHoverOscuro
+                          : botonHoverClaro)
+                       : "transparent"
+
+                Text {
+                    anchors.centerIn: parent
+
+                    text: "—"
+
+                    color: modoOscuro
+                           ? textoSecundarioOscuro
+                           : textoSecundarioClaro
+
+                    font.pixelSize: 17
+                }
+
+                MouseArea {
+                    id: mouseMinCompacto
+
+                    anchors.fill: parent
+
+                    hoverEnabled: true
+
+                    onClicked: {
+                        ventana.showMinimized()
+                    }
+                }
+            }
+
+
+            // ======================================
+            // CERRAR
+            // ======================================
+
+            Rectangle {
+                width: 30
+                height: 28
+
+                radius: 7
+
+                color: mouseCerrarCompacto.containsMouse
+                       ? "#ef4444"
+                       : "transparent"
+
+                Text {
+                    anchors.centerIn: parent
+
+                    text: "×"
+
+                    color: mouseCerrarCompacto.containsMouse
+                           ? "white"
+                           : (modoOscuro
+                              ? textoSecundarioOscuro
+                              : textoSecundarioClaro)
+
+                    font.pixelSize: 19
+                }
+
+                MouseArea {
+                    id: mouseCerrarCompacto
+
+                    anchors.fill: parent
+
+                    hoverEnabled: true
+
+                    onClicked: {
+                        Qt.quit()
+                    }
+                }
+            }
+        }
+
+
+        // ==========================================
+        // ARRASTRAR MODO COMPACTO
+        // ==========================================
+
+        MouseArea {
+            id: arrastrarCompacto
+
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.bottom: parent.bottom
+
+            anchors.topMargin: 38
+            anchors.bottomMargin: 32
+
+            visible: modoCompacto
+
+            property point posicionInicial
+            property point ventanaInicial
+
+            onPressed: {
+                posicionInicial = Qt.point(
+                    mouseX,
+                    mouseY
+                )
+
+                ventanaInicial = Qt.point(
+                    ventana.x,
+                    ventana.y
+                )
+            }
+
+            onPositionChanged: {
+                if (pressed) {
+
+                    ventana.x =
+                            ventanaInicial.x +
+                            (mouseX - posicionInicial.x)
+
+                    ventana.y =
+                            ventanaInicial.y +
+                            (mouseY - posicionInicial.y)
+                }
+            }
+        }
+
+
+        // ==========================================
+        // COMUNICACIÓN PYTHON → QML
+        // ==========================================
+
+        Connections {
+            target: aurora
+
+            function onVentanaDespertada() {
+                ventana.showNormal()
+                ventana.raise()
+                ventana.requestActivate()
+            }
+
+            function onEstadoCambiado(estado) {
+
+                if (estado === "escuchando") {
+
+                    estadoTexto.text = "Escuchando..."
+
+                    fondo.colorAurora = "#3b82f6"
+
+                } else if (estado === "procesando") {
+
+                    estadoTexto.text = "Pensando..."
+
+                    fondo.colorAurora = "#f59e0b"
+
+                } else if (estado === "hablando") {
+
+                    estadoTexto.text = "Hablando..."
+
+                    fondo.colorAurora = "#22c55e"
+
+                } else {
+
+                    estadoTexto.text = "Esperando..."
+
+                    fondo.colorAurora = "#7167ff"
+                }
+            }
+
+            function onComandoCambiado(comando) {
+
+                comandoTexto.text = comando
+            }
+        }
+    }
+
+
+    // ==========================================
+    // MODO COMPACTO
+    // ==========================================
+
+    function activarModoCompacto() {
+
+        modoCompacto = true
+
+        ventana.width = anchoCompacto
+        ventana.height = altoCompacto
+
+        ventana.x = 20
+        ventana.y = 20
+    }
+
+
+    // ==========================================
+    // MODO NORMAL
+    // ==========================================
+
+    function activarModoNormal() {
+
+        modoCompacto = false
+
+        ventana.width = anchoNormal
+        ventana.height = altoNormal
+
+        ventana.x = (Screen.width - anchoNormal) / 2
+        ventana.y = (Screen.height - altoNormal) / 2
     }
 }

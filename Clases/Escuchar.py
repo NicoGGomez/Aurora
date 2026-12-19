@@ -1,50 +1,3 @@
-# import speech_recognition as sr
-
-
-# class Escuchar:
-
-#     @staticmethod
-#     def escuchar(r, source):
-
-#         try:
-
-#             audio = r.listen(
-#                 source,
-#                 timeout=1,
-#                 phrase_time_limit=5
-#             )
-
-#             return r.recognize_google(
-#                 audio,
-#                 language="es-AR"
-#             ).lower()
-
-#         except sr.WaitTimeoutError:
-
-#             return None
-
-#         except sr.UnknownValueError:
-
-#             return None
-
-#         except sr.RequestError as e:
-
-#             print(
-#                 "❌ Error con Google Speech:",
-#                 e
-#             )
-
-#             return None
-
-#         except Exception as e:
-
-#             print(
-#                 "❌ Error escuchando:",
-#                 e
-#             )
-
-#             return None
-
 import speech_recognition as sr
 
 
@@ -52,44 +5,33 @@ class Escuchar:
 
     @staticmethod
     def escuchar(r, source):
-
+        """Reconocimiento de voz usado para detectar la palabra de activación."""
         try:
+            audio = r.listen(source, timeout=None, phrase_time_limit=8)
+            texto = r.recognize_google(audio, language="es-AR")
+            return texto.lower()
+        except sr.UnknownValueError:
+            return None
+        except sr.RequestError as error:
+            print("❌ Error con Google Speech:", error)
+            return None
+        except Exception as error:
+            print("❌ Error escuchando:", error)
+            return None
 
+    @staticmethod
+    def escuchar_audio(r, source, phrase_time_limit=12):
+        """Captura audio sin transcribirlo; Whisper realizará la transcripción."""
+        try:
             audio = r.listen(
                 source,
-                timeout=1,
-                phrase_time_limit=None
+                timeout=6,
+                phrase_time_limit=phrase_time_limit,
             )
-
-            texto = r.recognize_google(
-                audio,
-                language="es-AR"
-            )
-
-            return texto.lower()
-
+            return audio.get_wav_data()
         except sr.WaitTimeoutError:
-
+            print("⌛ No se detectó voz después de activar Aurora.")
             return None
-
-        except sr.UnknownValueError:
-
-            return None
-
-        except sr.RequestError as e:
-
-            print(
-                "❌ Error con Google Speech:",
-                e
-            )
-
-            return None
-
-        except Exception as e:
-
-            print(
-                "❌ Error escuchando:",
-                e
-            )
-
+        except Exception as error:
+            print("❌ Error capturando audio:", error)
             return None

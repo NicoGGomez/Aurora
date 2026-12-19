@@ -12,6 +12,55 @@ from Datos.Respuestas import DESPEDIDAS
 
 class Comandos:
 
+    @staticmethod
+    def buscar_y_abrir_dispositivo(nombre):
+
+        nombre = Helper.normalizar_texto(nombre).strip()
+
+        carpetas_busqueda = [
+            os.path.expanduser("~/Desktop"),
+            os.path.expanduser("~/Documents"),
+            os.path.expanduser("~/Downloads"),
+        ]
+
+        for carpeta in carpetas_busqueda:
+
+            for raiz, carpetas, archivos in os.walk(carpeta):
+
+                # Buscar carpetas
+                for carpeta_encontrada in carpetas:
+
+                    if carpeta_encontrada.lower() == nombre:
+
+                        ruta = os.path.join(
+                            raiz,
+                            carpeta_encontrada
+                        )
+
+                        print(f"📂 Abriendo carpeta: {ruta}")
+                        os.startfile(ruta)
+
+                        return True
+
+                # Buscar archivos
+                for archivo in archivos:
+
+                    if archivo.lower() == nombre:
+
+                        ruta = os.path.join(
+                            raiz,
+                            archivo
+                        )
+
+                        print(f"📄 Abriendo archivo: {ruta}")
+                        os.startfile(ruta)
+
+                        return True
+
+        print(f"❌ No encontré: {nombre}")
+
+        return False
+
     def procesar_comando_buscar(texto):
         texto = texto.lower().strip()
 
