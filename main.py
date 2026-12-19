@@ -8,6 +8,7 @@ import speech_recognition as sr
 import threading
 import queue
 import sys
+import time
 
 from dotenv import load_dotenv
 from groq import Groq
@@ -64,6 +65,10 @@ microfono = sr.Microphone()
 eventos = queue.Queue()
 ejecutando = threading.Event()
 ejecutando.set()
+
+# Sesión conversacional activa después de detectar la palabra de activación.
+sesion_activa = threading.Event()
+DURACION_SESION = 60  # segundos sin detectar una nueva intervención
 
 api_key = os.getenv("GROQ_API_KEY")
 analizador_audio = None
@@ -207,6 +212,19 @@ def procesar_audio(audio_wav, bridge):
     print("👂 Whisper transcribió:", texto)
     bridge.mostrarComando(texto)
 
+    # Comando especial para cerrar la conversación sin pasar por Groq.
+    texto_normalizado = Helper.normalizar_texto(texto)
+    if re.search(r"\b(?:aurora\s+)?dormite\b", texto_normalizado):
+        sesion_activa.clear()
+        if motor_ia:
+            motor_ia.limpiar_historial()
+        bridge.cambiarEstado("hablando")
+        Helper.hablar("Está bien, vuelvo a dormir. Llamame cuando me necesites.")
+        Helper._cola_voz.join()
+        bridge.cambiarEstado("escuchando")
+        bridge.mostrarComando("Esperando palabra de activación...")
+        return
+
     intencion = motor_ia.interpretar(texto)
 
     print("🧠 INTENCIÓN:", intencion)
@@ -241,6 +259,8 @@ def procesar_audio(audio_wav, bridge):
 
 
 def listener(bridge):
+    """Escucha la palabra de activación y luego mantiene una sesión de 60 s."""
+    fin_sesion = 0.0
     with microfono as source:
         while ejecutando.is_set():
 
@@ -249,37 +269,93 @@ def listener(bridge):
                 threading.Event().wait(0.1)
                 continue
 
+            # Modo conversación: espera nuevas intervenciones sin pedir "Aurora".
+            if sesion_activa.is_set():
+                if time.monotonic() >= fin_sesion:
+                    sesion_activa.clear()
+                    if motor_ia:
+                        motor_ia.limpiar_historial()
+                    print("⌛ Sesión finalizada por inactividad.")
+                    bridge.cambiarEstado("escuchando")
+                    bridge.mostrarComando("Esperando palabra de activación...")
+                    continue
+
+                bridge.cambiarEstado("escuchando")
+                audio_wav = Escuchar.escuchar_audio(r, source, timeout=1)
+
+                if not ejecutando.is_set():
+                    break
+
+                if audio_wav:
+                    # Cada intervención renueva los 60 segundos.
+                    fin_sesion = time.monotonic() + DURACION_SESION
+                    eventos.put(audio_wav)
+                continue
+
+            # Modo espera: solo reconoce la palabra "Aurora".
             bridge.cambiarEstado("escuchando")
             texto = Escuchar.escuchar(r, source)
 
             if not ejecutando.is_set():
                 break
-            if not texto:
-                continue
-
-            if Helper.esta_hablando():
+            if not texto or Helper.esta_hablando():
                 continue
 
             texto = Helper.normalizar_texto(texto)
             print("👂 Escuchado:", texto)
 
-            # Se conserva la activación por voz actual.
             if re.search(r"\baurora\b", texto):
                 print("🟢 Aurora activada")
                 bridge.ventanaDespertada.emit()
-                # bridge.cambiarEstado("hablando")
-                Helper.hablar(Helper.respuesta_aleatoria(RESPUESTAS_ACTIVACION))
-                # Helper.sonido_activacion()
-                bridge.cambiarEstado("escuchando")
 
-                audio_wav = Escuchar.escuchar_audio(r, source)
-                # Helper.sonido_activacion()
+                if re.search(r"\bdormite\b", texto):
+                    print("😴 Aurora vuelve al modo de espera.")
+                    continue
 
+                sesion_activa.set()
+                fin_sesion = time.monotonic() + DURACION_SESION
+                bridge.mostrarComando("Sesión activa. Te escucho...")
+
+                # Si la frase de activación contenía algo más que "Aurora",
+                # se captura igualmente el siguiente audio como primera intervención.
+                audio_wav = Escuchar.escuchar_audio(r, source, timeout=1)
                 if not ejecutando.is_set():
                     break
                 if audio_wav:
+                    fin_sesion = time.monotonic() + DURACION_SESION
                     eventos.put(audio_wav)
+    # Modo espera: solo reconoce la palabra "Aurora".
+            bridge.cambiarEstado("escuchando")
+            texto = Escuchar.escuchar(r, source)
 
+            if not ejecutando.is_set():
+                break
+            if not texto or Helper.esta_hablando():
+                continue
+
+            texto = Helper.normalizar_texto(texto)
+            print("👂 Escuchado:", texto)
+
+            if re.search(r"\baurora\b", texto):
+                print("🟢 Aurora activada")
+                bridge.ventanaDespertada.emit()
+
+                if re.search(r"\bdormite\b", texto):
+                    print("😴 Aurora vuelve al modo de espera.")
+                    continue
+
+                sesion_activa.set()
+                fin_sesion = time.monotonic() + DURACION_SESION
+                bridge.mostrarComando("Sesión activa. Te escucho...")
+
+                # Si la frase de activación contenía algo más que "Aurora",
+                # se captura igualmente el siguiente audio como primera intervención.
+                audio_wav = Escuchar.escuchar_audio(r, source, timeout=1)
+                if not ejecutando.is_set():
+                    break
+                if audio_wav:
+                    fin_sesion = time.monotonic() + DURACION_SESION
+                    eventos.put(audio_wav)
 
 
 def processor(bridge):
@@ -296,7 +372,6 @@ def processor(bridge):
 
 if __name__ == "__main__":
     app = QApplication(sys.argv)
-
     engine = QQmlApplicationEngine()
     bridge = AuroraBridge()
 
@@ -306,13 +381,11 @@ if __name__ == "__main__":
     if not engine.rootObjects():
         sys.exit(-1)
 
-    bridge.cambiarEstado("hablando")
-
     bridge.cambiarEstado("escuchando")
+    Helper.hablar(Helper.respuesta_aleatoria(SALUDOS))
 
-    t1 = threading.Thread(target=listener, args=(bridge,))
-    t2 = threading.Thread(target=processor, args=(bridge,))
-
+    t1 = threading.Thread(target=listener, args=(bridge,), daemon=True)
+    t2 = threading.Thread(target=processor, args=(bridge,), daemon=True)
     t1.start()
     t2.start()
 

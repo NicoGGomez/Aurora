@@ -20,17 +20,17 @@ class Escuchar:
             return None
 
     @staticmethod
-    def escuchar_audio(r, source, phrase_time_limit=12):
+    def escuchar_audio(r, source, phrase_time_limit=12, timeout=6):
         """Captura audio sin transcribirlo; Whisper realizará la transcripción."""
         try:
             audio = r.listen(
                 source,
-                timeout=6,
+                timeout=timeout,
                 phrase_time_limit=phrase_time_limit,
             )
             return audio.get_wav_data()
         except sr.WaitTimeoutError:
-            print("⌛ No se detectó voz después de activar Aurora.")
+            # Es normal en modo conversación: se usa para controlar la inactividad.
             return None
         except Exception as error:
             print("❌ Error capturando audio:", error)
