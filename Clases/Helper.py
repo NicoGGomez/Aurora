@@ -7,6 +7,7 @@ import unicodedata
 import subprocess
 import webbrowser
 import threading
+import time
 import queue
 import pythoncom
 
@@ -15,20 +16,21 @@ from Datos.Aplicaciones import APLICACIONES
 
 class Helper:
 
+    # Cada respuesta tiene una generación. Al interrumpir, la generación cambia:
+    # el hilo TTS detiene el mensaje actual y descarta cualquier mensaje anterior.
     _cola_voz = queue.Queue()
     _hilo_voz = None
     _lock_voz = threading.Lock()
-    _estado_lock = threading.Lock()
+    _estado_lock = threading.RLock()
     _pendientes_voz = 0
     _hablando = threading.Event()
-    _detener_voz = threading.Event()
+    _generacion_voz = 0
 
     @classmethod
     def iniciar_motor_voz(cls):
         with cls._lock_voz:
             if cls._hilo_voz and cls._hilo_voz.is_alive():
                 return
-
             cls._hilo_voz = threading.Thread(
                 target=cls._procesar_voz,
                 name="Aurora-TTS",
@@ -36,54 +38,60 @@ class Helper:
             )
             cls._hilo_voz.start()
 
-    
+    @classmethod
+    def _actualizar_estado_voz(cls):
+        if cls._pendientes_voz > 0:
+            cls._hablando.set()
+        else:
+            cls._hablando.clear()
+
     @classmethod
     def _procesar_voz(cls):
         pythoncom.CoInitialize()
         print("🟢 Hilo de voz iniciado")
-
         try:
             while True:
-                texto = cls._cola_voz.get()
-
+                elemento = cls._cola_voz.get()
                 try:
-                    if texto is None:
-                        break
+                    if elemento is None:
+                        return
 
-                    # Si se solicitó una interrupción, no reproducimos el mensaje.
-                    if cls._detener_voz.is_set():
+                    generacion, texto = elemento
+                    with cls._estado_lock:
+                        vigente = generacion == cls._generacion_voz
+                    if not vigente:
                         continue
 
                     print("🔊 Aurora hablando:", texto)
-
                     voz = None
-
                     try:
                         voz = pyttsx3.init()
                         voz.setProperty("rate", 175)
                         voz.setProperty("volume", 1.0)
-
                         voz.say(texto)
                         voz.startLoop(False)
 
                         while voz.isBusy():
-
-                            # La interrupción se procesa desde este mismo hilo.
-                            if cls._detener_voz.is_set():
+                            with cls._estado_lock:
+                                vigente = generacion == cls._generacion_voz
+                            if not vigente:
                                 voz.stop()
                                 break
-
                             voz.iterate()
-                            threading.Event().wait(0.01)
+                            time.sleep(0.01)
 
-                        voz.endLoop()
+                        try:
+                            voz.endLoop()
+                        except Exception:
+                            pass
 
-                        if not cls._detener_voz.is_set():
+                        with cls._estado_lock:
+                            vigente = generacion == cls._generacion_voz
+                        if vigente:
                             print("✅ Aurora terminó de hablar")
 
                     except Exception as error:
                         print("❌ Error reproduciendo voz:", repr(error))
-
                     finally:
                         if voz is not None:
                             try:
@@ -91,116 +99,56 @@ class Helper:
                             except Exception:
                                 pass
                             del voz
-
                 finally:
                     cls._cola_voz.task_done()
-
-                    with cls._estado_lock:
-                        cls._pendientes_voz = max(
-                            0,
-                            cls._pendientes_voz - 1
-                        )
-
-                        if cls._pendientes_voz == 0:
-                            cls._hablando.clear()
-                            cls._detener_voz.clear()
-
+                    if elemento is not None:
+                        with cls._estado_lock:
+                            cls._pendientes_voz = max(0, cls._pendientes_voz - 1)
+                            cls._actualizar_estado_voz()
         finally:
             pythoncom.CoUninitialize()
-
-
-    # @classmethod
-    # def _procesar_voz(cls):
-    #     # SAPI5 necesita que el hilo que usa COM inicialice su propio contexto.
-    #     pythoncom.CoInitialize()
-    #     print("🟢 Hilo de voz iniciado")
-
-    #     try:
-    #         while True:
-    #             texto = cls._cola_voz.get()
-    #             try:
-    #                 if texto is None:
-    #                     break
-
-    #                 print("🔊 Aurora hablando:", texto)
-
-    #                 # Se crea un motor nuevo por mensaje. Esto evita reutilizar
-    #                 # una instancia de pyttsx3 que puede quedar bloqueada o muda
-    #                 # después de una primera reproducción en Windows.
-    #                 voz = None
-    #                 try:
-    #                     voz = pyttsx3.init()
-    #                     voz.setProperty("rate", 175)
-    #                     voz.setProperty("volume", 1.0)
-    #                     voz.say(texto)
-    #                     voz.runAndWait()
-    #                     print("✅ Aurora terminó de hablar")
-    #                 except Exception as error:
-    #                     print("❌ Error reproduciendo voz:", repr(error))
-    #                 finally:
-    #                     if voz is not None:
-    #                         try:
-    #                             voz.stop()
-    #                         except Exception:
-    #                             pass
-    #                         del voz
-
-    #             finally:
-    #                 cls._cola_voz.task_done()
-    #                 with cls._estado_lock:
-    #                     cls._pendientes_voz = max(0, cls._pendientes_voz - 1)
-    #                     if cls._pendientes_voz == 0:
-    #                         cls._hablando.clear()
-    #     finally:
-    #         pythoncom.CoUninitialize()
 
     @classmethod
     def hablar(cls, texto):
         if not texto or not str(texto).strip():
             return
-
         texto = str(texto).strip()
-        print("📥 Texto recibido:", texto)
-
-        # Marcamos ocupado antes de encolar para que el listener no se active
-        # en el pequeño intervalo previo a que el hilo TTS tome el mensaje.
         with cls._estado_lock:
+            generacion = cls._generacion_voz
             cls._pendientes_voz += 1
-            cls._hablando.set()
-
+            cls._actualizar_estado_voz()
         cls.iniciar_motor_voz()
-        cls._cola_voz.put(texto)
-        print("📤 Texto agregado a la cola")
+        cls._cola_voz.put((generacion, texto))
+        print("📥 Texto agregado a la cola de voz:", texto)
 
     @classmethod
     def interrumpir_voz(cls):
-        """Detiene la voz actual y descarta mensajes pendientes."""
-
+        """Invalida el mensaje actual y descarta los mensajes pendientes."""
         print("🛑 Interrumpiendo voz de Aurora...")
-
-        # Solicita al hilo TTS que detenga la reproducción actual.
-        cls._detener_voz.set()
-
-        # Descarta los mensajes que todavía no comenzaron a reproducirse.
-        while True:
-            try:
-                cls._cola_voz.get_nowait()
-                cls._cola_voz.task_done()
-
-                with cls._estado_lock:
-                    cls._pendientes_voz = max(
-                        0,
-                        cls._pendientes_voz - 1
-                    )
-
-            except queue.Empty:
-                break
-
+        with cls._estado_lock:
+            cls._generacion_voz += 1
+            # El mensaje que está reproduciéndose se descuenta cuando el worker
+            # detecta el cambio de generación y termina. Los pendientes se drenan.
+            while True:
+                try:
+                    elemento = cls._cola_voz.get_nowait()
+                except queue.Empty:
+                    break
+                else:
+                    cls._cola_voz.task_done()
+                    if elemento is not None:
+                        cls._pendientes_voz = max(0, cls._pendientes_voz - 1)
+            cls._actualizar_estado_voz()
         print("✅ Interrupción solicitada")
 
     @classmethod
     def esta_hablando(cls):
         return cls._hablando.is_set()
+
+    @classmethod
+    def generacion_voz(cls):
+        with cls._estado_lock:
+            return cls._generacion_voz
 
     @staticmethod
     def limpiar_busqueda(texto):

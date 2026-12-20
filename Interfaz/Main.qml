@@ -883,8 +883,10 @@ Window {
                         height: 20
 
                         Text {
-                            anchors.left: parent.left
-                            anchors.verticalCenter: parent.verticalCenter
+                            width: parent.width - porcentaje.width
+                            height: parent.height
+
+                            verticalAlignment: Text.AlignVCenter
 
                             text: "NIVEL DE ENTRADA"
 
@@ -897,8 +899,11 @@ Window {
                         }
 
                         Text {
-                            anchors.right: parent.right
-                            anchors.verticalCenter: parent.verticalCenter
+                            id: porcentaje
+
+                            height: parent.height
+
+                            verticalAlignment: Text.AlignVCenter
 
                             text: Math.round(panelConfiguracion.nivelMicrofono) + "%"
 

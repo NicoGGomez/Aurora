@@ -86,8 +86,8 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 load_dotenv(os.path.join(BASE_DIR, ".env"))
 
 r = sr.Recognizer()
-r.pause_threshold = 0.8
-r.non_speaking_duration = 0.5
+r.pause_threshold = 0.45
+r.non_speaking_duration = 0.3
 r.phrase_threshold = 0.3
 r.dynamic_energy_threshold = True
 r.dynamic_energy_adjustment_damping = 0.15
@@ -95,7 +95,10 @@ r.dynamic_energy_ratio = 1.5
 
 # microfono = sr.Microphone()
 
-eventos = queue.Queue()
+eventos = queue.Queue(maxsize=1)
+MAX_ANTIGUEDAD_AUDIO = 6.0
+# Se activa cuando el micrófono detecta voz del usuario mientras Aurora habla.
+interrupcion_audio = threading.Event()
 ejecutando = threading.Event()
 ejecutando.set()
 
@@ -105,7 +108,7 @@ DURACION_SESION = 60  # segundos sin detectar una nueva intervención
 
 analizador_audio = AnalizadorAudio(modelo="small")
 
-motor_ia = MotorIA()
+motor_ia = MotorIA(modelo="qwen2.5:1.5b")
 
 print("🟢 Whisper local configurado.")
 print("🟢 MotorIA configurado con Ollama.")
@@ -221,210 +224,284 @@ def ejecutar_intencion(intencion):
     return True
 
 
-def procesar_audio(audio_wav, bridge):
-    bridge.cambiarEstado("procesando")
-
-    if not analizador_audio:
-        print("❌ Whisper local no está disponible.")
-        bridge.cambiarEstado("esperando")
+def encolar_audio(audio_wav, durante_habla=False, generacion=None, interrupcion_confirmada=False):
+    """Encola únicamente la captura más reciente."""
+    if not audio_wav:
         return
 
-    texto = analizador_audio.transcribir_audio(audio_wav)
+    elemento = {
+        "audio": audio_wav,
+        "texto_directo": None,
+        "durante_habla": durante_habla,
+        "capturado_en": time.monotonic(),
+        "generacion_voz": (
+            Helper.generacion_voz() if generacion is None else generacion
+        ),
+        "interrupcion_confirmada": interrupcion_confirmada,
+    }
+
+    try:
+        eventos.put_nowait(elemento)
+        print("📤 Audio agregado a la cola")
+    except queue.Full:
+        try:
+            eventos.get_nowait()
+            eventos.task_done()
+            print("♻️ Cola llena: se descartó la captura anterior")
+        except queue.Empty:
+            pass
+
+        try:
+            eventos.put_nowait(elemento)
+            print("📤 Captura más reciente agregada a la cola")
+        except queue.Full:
+            print("🔇 Cola ocupada: audio descartado")
+
+
+def procesar_audio(elemento, bridge):
+    edad = time.monotonic() - elemento["capturado_en"]
+    if edad > MAX_ANTIGUEDAD_AUDIO:
+        print(f"🗑️ Entrada obsoleta descartada ({edad:.1f}s)")
+        return
+
+    durante_habla = elemento.get("durante_habla", False)
+    generacion = elemento.get("generacion_voz")
+    interrupcion_confirmada = elemento.get("interrupcion_confirmada", False)
+
+    if durante_habla and not interrupcion_confirmada and generacion != Helper.generacion_voz():
+        print("🗑️ Captura de una reproducción anterior descartada")
+        return
+
+    # La activación puede traer una consulta en la misma frase.
+    texto_directo = elemento.get("texto_directo")
+    if texto_directo is not None:
+        texto = texto_directo.strip()
+    else:
+        audio_wav = elemento.get("audio")
+        if not audio_wav:
+            return
+
+        bridge.cambiarEstado("procesando")
+        inicio = time.perf_counter()
+        texto = analizador_audio.transcribir_audio(audio_wav)
+        print(f"⏱️ Whisper: {time.perf_counter() - inicio:.2f}s")
+
     if not texto:
-        Helper.hablar(Helper.respuesta_aleatoria(RESPUESTAS_NO_ENTENDI))
-        bridge.cambiarEstado("esperando")
-        bridge.mostrarComando("Esperando mensaje...")
+        if not durante_habla:
+            bridge.mostrarComando("No pude reconocer el mensaje. Te escucho...")
         return
 
-    print("👂 Whisper transcribió:", texto)
+    texto = texto.strip()
+    if len(texto) < 2:
+        print("🔇 Transcripción demasiado corta; descartada.")
+        return
+
+    if durante_habla and not interrupcion_confirmada and generacion != Helper.generacion_voz():
+        print("🗑️ Intervención obsoleta descartada después de Whisper")
+        return
+
+    print("👂 Texto reconocido:", texto)
     bridge.mostrarComando(texto)
 
-    # Comando especial para cerrar la conversación sin pasar por Groq.
+    if durante_habla:
+        if not interrupcion_confirmada:
+            # La voz pudo terminar naturalmente mientras Whisper trabajaba.
+            print("🔇 Captura sin interrupción confirmada; descartada.")
+            return
+        print("🛑 Interrupción confirmada por actividad de voz.")
+        bridge.cambiarEstado("escuchando")
+
+    # Las órdenes de detenerse se resuelven localmente, sin consultar Ollama.
+    if re.search(
+        r"\b(?:aurora\s+)?(?:para|pará|detente|detenete|callate|cállate|silencio|basta)\b",
+        Helper.normalizar_texto(texto)
+    ):
+        print("🛑 Orden de silencio reconocida localmente.")
+        bridge.mostrarComando("Aurora interrumpida. Te escucho...")
+        return
+
     texto_normalizado = Helper.normalizar_texto(texto)
     if re.search(r"\b(?:aurora\s+)?dormite\b", texto_normalizado):
         sesion_activa.clear()
-        if motor_ia:
-            motor_ia.limpiar_historial()
-        bridge.cambiarEstado("hablando")
-        Helper.hablar("Está bien, vuelvo a dormir. Llamame cuando me necesites.")
-        Helper._cola_voz.join()
-        bridge.cambiarEstado("escuchando")
+        motor_ia.limpiar_historial()
+        Helper.interrumpir_voz()
         bridge.mostrarComando("Esperando palabra de activación...")
+        Helper.hablar("Está bien, vuelvo a dormir. Llamame cuando me necesites.")
         return
 
+    inicio_ia = time.perf_counter()
     intencion = motor_ia.interpretar(texto)
-
+    print(f"🧠 Tiempo Ollama (interpretar): {time.perf_counter() - inicio_ia:.2f}s")
     print("🧠 INTENCIÓN:", intencion)
 
     if not intencion:
+        bridge.cambiarEstado("hablando")
         Helper.hablar("No pude interpretar bien lo que me pediste.")
-        bridge.cambiarEstado("esperando")
         return
 
     accion = intencion["accion"]
     respuesta = intencion.get("respuesta", "")
-
     print("💬 RESPUESTA:", repr(respuesta))
 
     try:
         if intencion["tipo"] == "accion":
             ejecutada = ejecutar_intencion(intencion)
             if not ejecutada:
-                respuesta = "Me falta información para realizar esa acción. ¿Podés especificarla?"
+                respuesta = (
+                    "Me falta información para realizar esa acción. "
+                    "¿Podés especificarla?"
+                )
+            elif not respuesta:
+                respuesta = "Listo."
+
         if accion != "desconectar" and respuesta:
             bridge.cambiarEstado("hablando")
             Helper.hablar(respuesta)
+
     except Exception as error:
         print(f"❌ Error ejecutando la intención '{accion}': {error}")
+        bridge.cambiarEstado("hablando")
         Helper.hablar("Tuve un problema al intentar realizar esa acción.")
-
-    if respuesta and accion != "desconectar":
-        Helper._cola_voz.join()
-
-    bridge.cambiarEstado("esperando")
-    bridge.mostrarComando("Esperando mensaje...")
-
 
 
 def listener(bridge):
-
     fin_sesion = 0.0
 
-    patron_interrupcion = re.compile(
-        r"\b(?:aurora\s+)?(?:para|pará|detente|callate|cállate|silencio|basta)\b"
-    )
-
     while ejecutando.is_set():
-
         try:
             microfono = bridge.microfono_manager.crear_microfono()
-
             with microfono as source:
-
-                # Interceptamos el audio del dispositivo actual.
-                source.stream = StreamMonitor(
-                    source.stream,
-                    bridge.actualizarVolumen
-                )
-
+                source.stream = StreamMonitor(source.stream, bridge.actualizarVolumen, r)
                 print("🎙️ Calibrando micrófono...")
                 r.adjust_for_ambient_noise(source, duration=1)
                 print("🟢 Micrófono listo")
 
                 while ejecutando.is_set():
-
-                    # Si se solicitó cambiar de micrófono,
-                    # cerramos el dispositivo actual.
                     if bridge.cambio_microfono.is_set():
                         bridge.cambio_microfono.clear()
+                        # Evita conservar capturas del dispositivo anterior.
+                        vaciar_cola_eventos()
                         break
 
-                    # ---------------------------------
-                    # ACÁ VA EL CUERPO DE TU LISTENER
-                    # ---------------------------------
+                    hablando = Helper.esta_hablando()
 
-                    # Mientras Aurora habla:
-                    if Helper.esta_hablando():
-
+                    if hablando:
                         bridge.cambiarEstado("hablando")
+                        generacion_captura = Helper.generacion_voz()
+                        interrupcion_audio.clear()
 
-                        texto = Escuchar.escuchar(
-                            r,
-                            source,
-                            timeout=1,
-                            phrase_time_limit=5
+                        audio_wav = Escuchar.escuchar_audio(
+                            r, source, timeout=0.5, phrase_time_limit=8
                         )
-
                         if not ejecutando.is_set():
                             break
 
-                        if texto:
-                            texto = Helper.normalizar_texto(texto)
-
-                            if patron_interrupcion.search(texto):
-                                Helper.interrumpir_voz()
-                                bridge.cambiarEstado("escuchando")
-                                bridge.mostrarComando(
-                                    "Aurora interrumpida. Te escucho..."
+                        if audio_wav:
+                            confirmada = interrupcion_audio.is_set()
+                            if confirmada:
+                                print("📨 Intervención capturada; se procesa después de detener TTS.")
+                                encolar_audio(
+                                    audio_wav,
+                                    durante_habla=True,
+                                    generacion=generacion_captura,
+                                    interrupcion_confirmada=True
                                 )
-
-                                if sesion_activa.is_set():
-                                    fin_sesion = (
-                                        time.monotonic() + DURACION_SESION
-                                    )
-
+                            elif Helper.esta_hablando() and generacion_captura == Helper.generacion_voz():
+                                # Captura que no disparó la detección de voz:
+                                # se conserva como candidata, pero no se procesa
+                                # si no hay una interrupción confirmada.
+                                encolar_audio(
+                                    audio_wav,
+                                    durante_habla=True,
+                                    generacion=generacion_captura
+                                )
+                            else:
+                                print("🔇 Captura descartada: Aurora terminó sin detectar una intervención.")
                         continue
 
-                    # Modo conversación
                     if sesion_activa.is_set():
-
                         if time.monotonic() >= fin_sesion:
                             sesion_activa.clear()
-
-                            if motor_ia:
-                                motor_ia.limpiar_historial()
-
+                            motor_ia.limpiar_historial()
+                            vaciar_cola_eventos()
                             bridge.cambiarEstado("escuchando")
-                            bridge.mostrarComando(
-                                "Esperando palabra de activación..."
-                            )
+                            bridge.mostrarComando("Esperando palabra de activación...")
                             continue
 
                         bridge.cambiarEstado("escuchando")
-
                         audio_wav = Escuchar.escuchar_audio(
-                            r,
-                            source,
-                            timeout=1
+                            r, source, timeout=0.8, phrase_time_limit=12
                         )
-
                         if audio_wav:
                             fin_sesion = time.monotonic() + DURACION_SESION
-                            eventos.put(audio_wav)
-
+                            encolar_audio(audio_wav, durante_habla=False)
                         continue
 
-                    # Modo espera: palabra Aurora
                     bridge.cambiarEstado("escuchando")
-
                     texto = Escuchar.escuchar(
-                        r,
-                        source,
-                        timeout=1
+                        analizador_audio, r, source, timeout=1, phrase_time_limit=5
                     )
-
                     if not texto or Helper.esta_hablando():
                         continue
 
                     texto = Helper.normalizar_texto(texto)
-
+                    print("👂 Escuchado:", texto)
                     if re.search(r"\baurora\b", texto):
-
                         bridge.ventanaDespertada.emit()
-
                         if re.search(r"\bdormite\b", texto):
                             continue
 
                         sesion_activa.set()
                         fin_sesion = time.monotonic() + DURACION_SESION
+                        bridge.mostrarComando("Sesión activa. Te escucho...")
 
-                        bridge.mostrarComando(
-                            "Sesión activa. Te escucho..."
-                        )
-
-                        audio_wav = Escuchar.escuchar_audio(
-                            r,
-                            source,
-                            timeout=1
-                        )
-
-                        if audio_wav:
-                            fin_sesion = time.monotonic() + DURACION_SESION
-                            eventos.put(audio_wav)
+                        # Si la frase de activación incluye una consulta, no la
+                        # perdemos: la enviamos como un audio de conversación.
+                        texto_sin_activacion = re.sub(r"\baurora\b", "", texto).strip(" ,.!?")
+                        if texto_sin_activacion:
+                            # Ya tenemos texto transcripto; se procesa directamente
+                            # en un elemento especial para evitar una segunda captura.
+                            encolar_texto_directo(texto_sin_activacion)
 
         except Exception as error:
             print("❌ Error en el micrófono:", error)
             time.sleep(1)
+
+
+def vaciar_cola_eventos():
+    while True:
+        try:
+            eventos.get_nowait()
+            eventos.task_done()
+        except queue.Empty:
+            break
+
+
+def encolar_texto_directo(texto):
+    texto = (texto or "").strip(" ,.!?¡¿")
+    if not texto:
+        return
+
+    elemento = {
+        "texto_directo": texto,
+        "audio": None,
+        "durante_habla": False,
+        "capturado_en": time.monotonic(),
+        "generacion_voz": Helper.generacion_voz(),
+        "interrupcion_confirmada": False,
+    }
+    try:
+        eventos.put_nowait(elemento)
+    except queue.Full:
+        try:
+            eventos.get_nowait()
+            eventos.task_done()
+        except queue.Empty:
+            pass
+        try:
+            eventos.put_nowait(elemento)
+        except queue.Full:
+            print("🔇 No se pudo encolar el texto de activación.")
 
 
 import math
@@ -432,47 +509,59 @@ import struct
 
 
 class StreamMonitor:
+    """Mide volumen y detecta el inicio de voz del usuario durante el TTS."""
 
-    def __init__(self, stream, callback):
+    def __init__(self, stream, callback, recognizer):
         self.stream = stream
         self.callback = callback
+        self.recognizer = recognizer
         self.ultimo_envio = 0
+        self.lecturas_voz = 0
+        self.ya_interrumpio = False
 
     def read(self, size):
         data = self.stream.read(size)
 
         try:
             cantidad = len(data) // 2
-
             if cantidad > 0:
                 muestras = struct.unpack(
                     "<" + "h" * cantidad,
                     data[:cantidad * 2]
                 )
-
                 rms = math.sqrt(
-                    sum(muestra * muestra for muestra in muestras)
-                    / cantidad
+                    sum(muestra * muestra for muestra in muestras) / cantidad
                 )
-
-                # Convertimos RMS a decibelios relativos.
                 db = 20 * math.log10(max(rms / 32768, 0.000001))
-
-                # Rango visual de -60 dB a 0 dB.
-                volumen = max(
-                    0,
-                    min(100, (db + 60) * 100 / 60)
-                )
+                volumen = max(0, min(100, (db + 60) * 100 / 60))
 
                 ahora = time.monotonic()
-
-                # Evitamos enviar demasiadas actualizaciones a QML.
                 if ahora - self.ultimo_envio >= 0.08:
                     self.callback(volumen)
                     self.ultimo_envio = ahora
 
+                # El umbral se adapta al nivel de ruido medido por SpeechRecognition.
+                # Se exigen dos bloques consecutivos para reducir falsos positivos.
+                umbral = max(900.0, float(self.recognizer.energy_threshold) * 1.35)
+                if Helper.esta_hablando() and rms >= umbral:
+                    self.lecturas_voz += 1
+                else:
+                    self.lecturas_voz = 0
+                    if not Helper.esta_hablando():
+                        self.ya_interrumpio = False
+
+                if (
+                    self.lecturas_voz >= 2
+                    and Helper.esta_hablando()
+                    and not self.ya_interrumpio
+                ):
+                    self.ya_interrumpio = True
+                    interrupcion_audio.set()
+                    print("🛑 Voz detectada mientras Aurora hablaba: deteniendo TTS.")
+                    Helper.interrumpir_voz()
+
         except Exception as error:
-            print("Error midiendo volumen:", error)
+            print("Error midiendo audio:", error)
 
         return data
 
@@ -581,14 +670,19 @@ class StreamMonitor:
 def processor(bridge):
     while ejecutando.is_set():
         try:
-            audio_wav = eventos.get(timeout=0.5)
-            procesar_audio(audio_wav, bridge)
+            elemento = eventos.get(timeout=0.5)
         except queue.Empty:
             continue
+
+        try:
+            # Audio y texto directo de activación pasan por el mismo flujo:
+            # validaciones, ejecución y respuesta quedan centralizadas.
+            procesar_audio(elemento, bridge)
         except Exception as error:
             print("❌ Error procesando audio:", error)
-            bridge.cambiarEstado("esperando")
-
+            bridge.cambiarEstado("escuchando")
+        finally:
+            eventos.task_done()
 
 if __name__ == "__main__":
     app = QApplication(sys.argv)
