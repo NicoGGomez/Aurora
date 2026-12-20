@@ -21,6 +21,7 @@ class Helper:
     _estado_lock = threading.Lock()
     _pendientes_voz = 0
     _hablando = threading.Event()
+    _detener_voz = threading.Event()
 
     @classmethod
     def iniciar_motor_voz(cls):
@@ -35,34 +36,54 @@ class Helper:
             )
             cls._hilo_voz.start()
 
+    
     @classmethod
     def _procesar_voz(cls):
-        # SAPI5 necesita que el hilo que usa COM inicialice su propio contexto.
         pythoncom.CoInitialize()
         print("🟢 Hilo de voz iniciado")
 
         try:
             while True:
                 texto = cls._cola_voz.get()
+
                 try:
                     if texto is None:
                         break
 
+                    # Si se solicitó una interrupción, no reproducimos el mensaje.
+                    if cls._detener_voz.is_set():
+                        continue
+
                     print("🔊 Aurora hablando:", texto)
 
-                    # Se crea un motor nuevo por mensaje. Esto evita reutilizar
-                    # una instancia de pyttsx3 que puede quedar bloqueada o muda
-                    # después de una primera reproducción en Windows.
                     voz = None
+
                     try:
                         voz = pyttsx3.init()
                         voz.setProperty("rate", 175)
                         voz.setProperty("volume", 1.0)
+
                         voz.say(texto)
-                        voz.runAndWait()
-                        print("✅ Aurora terminó de hablar")
+                        voz.startLoop(False)
+
+                        while voz.isBusy():
+
+                            # La interrupción se procesa desde este mismo hilo.
+                            if cls._detener_voz.is_set():
+                                voz.stop()
+                                break
+
+                            voz.iterate()
+                            threading.Event().wait(0.01)
+
+                        voz.endLoop()
+
+                        if not cls._detener_voz.is_set():
+                            print("✅ Aurora terminó de hablar")
+
                     except Exception as error:
                         print("❌ Error reproduciendo voz:", repr(error))
+
                     finally:
                         if voz is not None:
                             try:
@@ -73,12 +94,65 @@ class Helper:
 
                 finally:
                     cls._cola_voz.task_done()
+
                     with cls._estado_lock:
-                        cls._pendientes_voz = max(0, cls._pendientes_voz - 1)
+                        cls._pendientes_voz = max(
+                            0,
+                            cls._pendientes_voz - 1
+                        )
+
                         if cls._pendientes_voz == 0:
                             cls._hablando.clear()
+                            cls._detener_voz.clear()
+
         finally:
             pythoncom.CoUninitialize()
+
+
+    # @classmethod
+    # def _procesar_voz(cls):
+    #     # SAPI5 necesita que el hilo que usa COM inicialice su propio contexto.
+    #     pythoncom.CoInitialize()
+    #     print("🟢 Hilo de voz iniciado")
+
+    #     try:
+    #         while True:
+    #             texto = cls._cola_voz.get()
+    #             try:
+    #                 if texto is None:
+    #                     break
+
+    #                 print("🔊 Aurora hablando:", texto)
+
+    #                 # Se crea un motor nuevo por mensaje. Esto evita reutilizar
+    #                 # una instancia de pyttsx3 que puede quedar bloqueada o muda
+    #                 # después de una primera reproducción en Windows.
+    #                 voz = None
+    #                 try:
+    #                     voz = pyttsx3.init()
+    #                     voz.setProperty("rate", 175)
+    #                     voz.setProperty("volume", 1.0)
+    #                     voz.say(texto)
+    #                     voz.runAndWait()
+    #                     print("✅ Aurora terminó de hablar")
+    #                 except Exception as error:
+    #                     print("❌ Error reproduciendo voz:", repr(error))
+    #                 finally:
+    #                     if voz is not None:
+    #                         try:
+    #                             voz.stop()
+    #                         except Exception:
+    #                             pass
+    #                         del voz
+
+    #             finally:
+    #                 cls._cola_voz.task_done()
+    #                 with cls._estado_lock:
+    #                     cls._pendientes_voz = max(0, cls._pendientes_voz - 1)
+    #                     if cls._pendientes_voz == 0:
+    #                         cls._hablando.clear()
+    #     finally:
+    #         pythoncom.CoUninitialize()
 
     @classmethod
     def hablar(cls, texto):
@@ -97,6 +171,32 @@ class Helper:
         cls.iniciar_motor_voz()
         cls._cola_voz.put(texto)
         print("📤 Texto agregado a la cola")
+
+    @classmethod
+    def interrumpir_voz(cls):
+        """Detiene la voz actual y descarta mensajes pendientes."""
+
+        print("🛑 Interrumpiendo voz de Aurora...")
+
+        # Solicita al hilo TTS que detenga la reproducción actual.
+        cls._detener_voz.set()
+
+        # Descarta los mensajes que todavía no comenzaron a reproducirse.
+        while True:
+            try:
+                cls._cola_voz.get_nowait()
+                cls._cola_voz.task_done()
+
+                with cls._estado_lock:
+                    cls._pendientes_voz = max(
+                        0,
+                        cls._pendientes_voz - 1
+                    )
+
+            except queue.Empty:
+                break
+
+        print("✅ Interrupción solicitada")
 
     @classmethod
     def esta_hablando(cls):

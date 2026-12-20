@@ -22,7 +22,7 @@ Window {
 
     property bool modoCompacto: false
     property bool modoOscuro: true
-
+    property string pantallaActual: "inicio"
 
     // ==========================================
     // TAMAÑO NORMAL
@@ -122,7 +122,6 @@ Window {
 
             visible: !modoCompacto
 
-
             // ======================================
             // ZONA DE ARRASTRE
             // ======================================
@@ -216,6 +215,50 @@ Window {
                 }
             }
 
+            // ======================================
+            // BOTÓN CONFIGURACION
+            // ======================================
+
+            Rectangle {
+                id: botonConfiguracion
+
+                z: 10
+
+                width: 40
+                height: 40
+
+                anchors.right: botonTema.left
+                anchors.rightMargin: 8
+                anchors.verticalCenter: parent.verticalCenter
+
+                radius: 10
+
+                color: mouseConfiguracion.containsMouse
+                    ? (modoOscuro ? botonHoverOscuro : botonHoverClaro)
+                    : "transparent"
+
+                Text {
+                    anchors.centerIn: parent
+                    text: "⚙"
+                    font.pixelSize: 20
+
+                    color: modoOscuro
+                        ? textoSecundarioOscuro
+                        : textoSecundarioClaro
+                }
+
+                MouseArea {
+                    id: mouseConfiguracion
+                    anchors.fill: parent
+                    hoverEnabled: true
+
+                    onClicked: {
+                        pantallaActual = pantallaActual === "configuracion"
+                                        ? "inicio"
+                                        : "configuracion"
+                    }
+                }
+            }
 
             // ======================================
             // BOTÓN MINIMIZAR
@@ -506,7 +549,7 @@ Window {
 
             font.pixelSize: 16
 
-            visible: !modoCompacto
+            visible: !modoCompacto && pantallaActual === "inicio"
 
             Behavior on color {
                 ColorAnimation {
@@ -536,7 +579,7 @@ Window {
 
             font.pixelSize: 18
 
-            visible: !modoCompacto
+            visible: !modoCompacto && pantallaActual === "inicio"
 
             Behavior on color {
                 ColorAnimation {
@@ -565,7 +608,7 @@ Window {
 
             opacity: 0.5
 
-            visible: !modoCompacto
+            visible: !modoCompacto && pantallaActual === "inicio"
 
             Behavior on color {
                 ColorAnimation {
@@ -573,6 +616,390 @@ Window {
                 }
             }
         }
+
+
+        // ==========================================
+        // CONFIGURACION
+        // ==========================================
+
+        Rectangle {
+            id: panelConfiguracion
+
+            z: 5
+
+            anchors.top: parent.top
+            anchors.bottom: parent.bottom
+            anchors.left: parent.left
+            anchors.right: parent.right
+
+            anchors.topMargin: 90
+            anchors.bottomMargin: 35
+            anchors.leftMargin: 90
+            anchors.rightMargin: 90
+
+            visible: !modoCompacto && pantallaActual === "configuracion"
+
+            property real nivelMicrofono: 0
+
+            color: modoOscuro ? "#11111b" : "#f4f4f8"
+
+            border.color: modoOscuro ? "#25253a" : "#d8d8e2"
+            border.width: 1
+            radius: 18
+
+            Connections {
+                target: aurora
+
+                function onVolumenCambiado(volumen) {
+                    panelConfiguracion.nivelMicrofono = volumen
+                }
+            }
+
+            Behavior on color {
+                ColorAnimation {
+                    duration: 200
+                }
+            }
+
+            property var dispositivos: []
+
+            function actualizarDispositivos() {
+
+                let lista = [{
+                    indice: -1,
+                    nombre: "Predeterminado de Windows"
+                }]
+
+                let encontrados = aurora.obtenerMicrofonos()
+
+                for (let i = 0; i < encontrados.length; i++) {
+                    lista.push(encontrados[i])
+                }
+
+                dispositivos = lista
+
+                let seleccionado = aurora.obtenerMicrofonoSeleccionado()
+
+                for (let i = 0; i < dispositivos.length; i++) {
+                    if (dispositivos[i].indice === seleccionado) {
+                        selectorMicrofono.currentIndex = i
+                        return
+                    }
+                }
+
+                selectorMicrofono.currentIndex = 0
+            }
+
+            Column {
+                anchors.fill: parent
+
+                anchors.leftMargin: 28
+                anchors.rightMargin: 28
+                anchors.topMargin: 26
+                anchors.bottomMargin: 26
+
+                spacing: 16
+
+                Text {
+                    text: "Configuración"
+                    color: modoOscuro ? textoOscuro : textoClaro
+                    font.pixelSize: 27
+                    font.bold: true
+                }
+
+                Text {
+                    text: "Personalizá el funcionamiento de Aurora."
+                    color: modoOscuro
+                        ? textoSecundarioOscuro
+                        : textoSecundarioClaro
+                    font.pixelSize: 14
+                }
+
+                Rectangle {
+                    width: parent.width
+                    height: 1
+                    color: modoOscuro ? bordeOscuro : bordeClaro
+                }
+
+                // CONFIGURACIÓN DE AUDIO
+
+                Row {
+                    spacing: 12
+
+                    Text {
+                        text: "🎙"
+                        font.pixelSize: 23
+                        color: fondo.colorAurora
+                    }
+
+                    Column {
+                        spacing: 4
+
+                        Text {
+                            text: "Micrófono"
+                            font.pixelSize: 19
+                            font.bold: true
+                            color: modoOscuro ? textoOscuro : textoClaro
+                        }
+
+                        Text {
+                            text: "Dispositivo utilizado para escuchar tus comandos."
+                            font.pixelSize: 12
+                            color: modoOscuro
+                                ? textoSecundarioOscuro
+                                : textoSecundarioClaro
+                        }
+                    }
+                }
+
+                Text {
+                    text: "DISPOSITIVO DE ENTRADA"
+                    font.pixelSize: 11
+                    font.bold: true
+                    color: modoOscuro
+                        ? textoSecundarioOscuro
+                        : textoSecundarioClaro
+                }
+
+                
+                ComboBox {
+                    id: selectorMicrofono
+
+                    width: parent.width
+                    height: 45
+
+                    model: panelConfiguracion.dispositivos
+                    textRole: "nombre"
+
+                    displayText: currentIndex >= 0
+                                ? currentText
+                                : "Seleccionar micrófono..."
+
+                    // Fondo del selector cerrado
+                    background: Rectangle {
+                        color: modoOscuro ? "#1b1b29" : "#ffffff"
+                        border.color: modoOscuro ? "#39394b" : "#d8d8e2"
+                        radius: 8
+                    }
+
+                    // Texto del selector
+                    contentItem: Text {
+                        leftPadding: 12
+                        rightPadding: 30
+
+                        text: selectorMicrofono.displayText
+
+                        color: modoOscuro ? "#ffffff" : "#20202a"
+                        verticalAlignment: Text.AlignVCenter
+                        elide: Text.ElideRight
+                        font.pixelSize: 13
+                    }
+
+                    // Flecha
+                    indicator: Text {
+                        x: selectorMicrofono.width - width - 12
+                        anchors.verticalCenter: parent.verticalCenter
+
+                        text: "⌄"
+                        color: modoOscuro ? "#aaaaaa" : "#555566"
+                        font.pixelSize: 18
+                    }
+
+                    // Lista desplegable
+                    delegate: ItemDelegate {
+                        width: selectorMicrofono.width
+                        height: 40
+
+                        contentItem: Text {
+                            text: modelData.nombre
+
+                            color: modoOscuro ? "#ffffff" : "#20202a"
+
+                            verticalAlignment: Text.AlignVCenter
+                            elide: Text.ElideRight
+                            font.pixelSize: 12
+                        }
+
+                        background: Rectangle {
+                            color: parent.highlighted
+                                ? "#7167ff"
+                                : (modoOscuro ? "#1b1b29" : "#ffffff")
+                        }
+                    }
+
+                    popup: Popup {
+                        y: selectorMicrofono.height + 4
+                        width: selectorMicrofono.width
+
+                        padding: 4
+
+                        implicitHeight: Math.min(
+                            contentItem.implicitHeight + padding * 2,
+                            240
+                        )
+
+                        contentItem: ListView {
+                            clip: true
+
+                            implicitHeight: contentHeight
+
+                            model: selectorMicrofono.popup.visible
+                                ? selectorMicrofono.delegateModel
+                                : null
+
+                            currentIndex: selectorMicrofono.highlightedIndex
+
+                            ScrollIndicator.vertical: ScrollIndicator {}
+                        }
+
+                        background: Rectangle {
+                            color: modoOscuro ? "#151522" : "#ffffff"
+                            border.color: modoOscuro ? "#39394b" : "#d8d8e2"
+                            radius: 8
+                        }
+                    }
+
+                    onActivated: function(index) {
+                        let dispositivo = panelConfiguracion.dispositivos[index]
+
+                        let resultado = aurora.seleccionarMicrofono(
+                            dispositivo.indice
+                        )
+
+                        estadoMicrofono.text = resultado
+                            ? "Micrófono actualizado correctamente."
+                            : "No se pudo cambiar el micrófono."
+
+                        estadoMicrofono.color = resultado ? "#22c55e" : "#ef4444"
+                    }
+                }
+
+                Column {
+                    width: parent.width
+                    spacing: 9
+
+                    Row {
+                        width: parent.width
+                        height: 20
+
+                        Text {
+                            anchors.left: parent.left
+                            anchors.verticalCenter: parent.verticalCenter
+
+                            text: "NIVEL DE ENTRADA"
+
+                            font.pixelSize: 11
+                            font.bold: true
+
+                            color: modoOscuro
+                                ? textoSecundarioOscuro
+                                : textoSecundarioClaro
+                        }
+
+                        Text {
+                            anchors.right: parent.right
+                            anchors.verticalCenter: parent.verticalCenter
+
+                            text: Math.round(panelConfiguracion.nivelMicrofono) + "%"
+
+                            font.pixelSize: 12
+                            font.bold: true
+
+                            color: "#8b7cff"
+                        }
+                    }
+
+                    Rectangle {
+                        width: parent.width
+                        height: 9
+                        radius: 5
+
+                        color: modoOscuro ? "#292938" : "#dedee8"
+
+                        clip: true
+
+                        Rectangle {
+                            height: parent.height
+
+                            width: parent.width *
+                                panelConfiguracion.nivelMicrofono / 100
+
+                            radius: 5
+                            color: "#8273ff"
+
+                            Behavior on width {
+                                NumberAnimation {
+                                    duration: 100
+                                    easing.type: Easing.OutQuad
+                                }
+                            }
+                        }
+                    }
+
+                    Text {
+                        text: panelConfiguracion.nivelMicrofono > 3
+                            ? "Micrófono captando audio"
+                            : "Esperando entrada de audio..."
+
+                        font.pixelSize: 11
+
+                        color: modoOscuro
+                            ? textoSecundarioOscuro
+                            : textoSecundarioClaro
+                    }
+                }
+
+
+                Text {
+                    id: estadoMicrofono
+
+                    text: "Seleccioná el dispositivo que querés utilizar."
+                    font.pixelSize: 12
+
+                    color: modoOscuro
+                        ? textoSecundarioOscuro
+                        : textoSecundarioClaro
+                }
+
+                Rectangle {
+                    width: parent.width
+                    height: 42
+
+                    radius: 10
+
+                    color: mouseActualizar.containsMouse
+                        ? (modoOscuro ? "#29283d" : "#eeeeF8")
+                        : (modoOscuro ? "#1b1b29" : "#ffffff")
+
+                    border.color: modoOscuro ? bordeOscuro : bordeClaro
+
+                    Text {
+                        anchors.centerIn: parent
+                        text: "↻  Actualizar dispositivos"
+
+                        color: modoOscuro ? textoOscuro : textoClaro
+                        font.pixelSize: 13
+                    }
+
+                    MouseArea {
+                        id: mouseActualizar
+
+                        anchors.fill: parent
+                        hoverEnabled: true
+
+                        onClicked: {
+                            panelConfiguracion.actualizarDispositivos()
+                            estadoMicrofono.text = "Lista de dispositivos actualizada."
+                        }
+                    }
+                }
+            }
+
+            Component.onCompleted: {
+                actualizarDispositivos()
+            }
+        }
+
 
 
         // ==========================================
