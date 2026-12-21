@@ -11,7 +11,7 @@ import time
 import queue
 import pythoncom
 
-from Clases.Busqueda import Busqueda
+from Comandos.Busqueda import Busqueda
 from Datos.Aplicaciones import APLICACIONES
 
 class Helper:

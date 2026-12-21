@@ -3,9 +3,9 @@ import pyautogui
 import ctypes
 import webbrowser
 
-from Clases.ComandoYT import ComandoYT
-from Clases.ComandoSpotify import ComandoSpotify
-from Clases.Helper import Helper
+from Comandos.ComandoYT import ComandoYT
+from Comandos.ComandoSpotify import ComandoSpotify
+from Core.Helper import Helper
 
 from Datos.Respuestas import DESPEDIDAS
 

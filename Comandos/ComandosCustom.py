@@ -1,6 +1,6 @@
-from Clases.Helper import Helper
-from Clases.Busqueda import Busqueda
-from Clases.ComandoSpotify import ComandoSpotify
+from Core.Helper import Helper
+from Comandos.Busqueda import Busqueda
+from Comandos.ComandoSpotify import ComandoSpotify
 
 class ComandosCustom:
 

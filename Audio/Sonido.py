@@ -5,7 +5,7 @@ from ctypes import cast, POINTER
 from comtypes import CLSCTX_ALL, CoInitialize
 from pycaw.pycaw import AudioUtilities, IAudioEndpointVolume
 
-from Clases.Helper import Helper
+from Core.Helper import Helper
 
 class Sonido:
 

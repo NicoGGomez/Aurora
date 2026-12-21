@@ -3,7 +3,7 @@ import time
 import pyautogui
 from datetime import datetime
 
-from Clases.Escucharaa import Escuchar
+from Audio.Escuchar import Escuchar
 
 
 class Notas:
